@@ -1,9 +1,9 @@
 {
   "name": "@absolutejs/wallet-stripe",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "Stripe Checkout funding, verified webhook normalization, refunds, and dispute actions for @absolutejs/wallet.",
   "type": "module",
-  "license": "BSL-1.1",
+  "license": "BUSL-1.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/absolutejs/wallet-adapters.git",

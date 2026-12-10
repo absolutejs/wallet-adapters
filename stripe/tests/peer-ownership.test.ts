@@ -26,10 +26,10 @@ describe("Wallet dependency ownership", () => {
       ">=0.9.1 <0.11.0",
     );
     expect(packageContract.devDependencies?.["@absolutejs/wallet"]).toBe(
-      "0.10.0",
+      "0.10.2",
     );
     expect(packageContract.devDependencies?.["@absolutejs/agency"]).toBe(
-      "0.7.1",
+      "0.7.6",
     );
     expect(packageContract.scripts?.build).toContain(
       "--external @absolutejs/wallet",

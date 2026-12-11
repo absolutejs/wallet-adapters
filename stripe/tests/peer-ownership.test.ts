@@ -1,12 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 type PackageContract = {
-  absolutejs?: {
-    runtimePeers?: Record<
-      string,
-      { artifactImports?: string[]; tested?: string }
-    >;
-  };
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
@@ -34,12 +28,10 @@ describe("Wallet dependency ownership", () => {
     expect(packageContract.scripts?.build).toContain(
       "--external @absolutejs/wallet",
     );
-    expect(
-      packageContract.absolutejs?.runtimePeers?.["@absolutejs/wallet"]
-        ?.artifactImports,
-    ).toEqual(["@absolutejs/wallet"]);
-    expect(
-      packageContract.absolutejs?.runtimePeers?.stripe?.artifactImports,
-    ).toEqual([]);
+    expect(packageContract.peerDependencies?.stripe).toBe(
+      ">=22.3.2 <23.0.0",
+    );
+    expect(packageContract.devDependencies?.stripe).toBe("22.3.2");
+    expect(packageContract.scripts?.build).toContain("--external stripe");
   });
 });

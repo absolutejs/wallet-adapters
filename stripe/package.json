@@ -44,7 +44,7 @@
     "stripe": ">=22.3.2 <23.0.0"
   },
   "dependencies": {
-    "@absolutejs/manifest": "^0.6.3",
+    "@absolutejs/manifest": "^0.9.0",
     "@sinclair/typebox": "^0.34.0"
   },
   "devDependencies": {
@@ -55,27 +55,6 @@
     "typescript": "^5.9.0"
   },
   "absolutejs": {
-    "manifestContract": 2,
-    "runtimePeers": {
-      "@absolutejs/wallet": {
-        "artifactImports": [
-          "@absolutejs/wallet"
-        ],
-        "range": ">=0.9.1 <0.10.0",
-        "tested": "0.9.3",
-        "buildExternals": [
-          "@absolutejs/wallet",
-          "@absolutejs/wallet/*"
-        ]
-      },
-      "stripe": {
-        "artifactImports": [],
-        "range": ">=22.3.2 <23.0.0",
-        "tested": "22.3.2",
-        "buildExternals": [
-          "stripe"
-        ]
-      }
-    }
+    "manifestContract": 2
   }
 }

@@ -11,6 +11,8 @@ export type StripeWalletAction =
 
 export type FundingCheckoutInput = {
   amountCents: number;
+  /** Reuse for retries of a single logical Checkout request. */
+  idempotencyKey?: string;
   ownerId: string;
   userSub: string;
   customerId?: string;
@@ -81,6 +83,8 @@ export const createStripeWalletAdapter = ({ stripe, webhookSecret, policy = stea
       const amountCents = cents(input.amountCents, "funding amount");
       if (amountCents < policy.minimumFundingCents || amountCents > policy.maximumTransactionCents) throw new Error("wallet funding amount is outside policy");
       const commonMetadata = { kind: "wallet_funding", user_sub: input.userSub, owner_id: input.ownerId, amount_cents: String(amountCents) };
+      if (input.idempotencyKey !== undefined && !input.idempotencyKey.trim())
+        throw new Error("wallet: checkout idempotency key must not be blank");
       const session = await stripe.checkout.sessions.create({
         mode: "payment", ...(input.customerId ? { customer: input.customerId } : {}), client_reference_id: input.userSub,
         payment_method_types: ["card"], billing_address_collection: "required", customer_update: { address: "auto", name: "auto" },
@@ -88,7 +92,7 @@ export const createStripeWalletAdapter = ({ stripe, webhookSecret, policy = stea
         payment_intent_data: { description: input.statement ?? "Closed-loop wallet funding", metadata: commonMetadata }, metadata: commonMetadata,
         success_url: input.successUrl, cancel_url: input.cancelUrl, expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
         custom_text: { submit: { message: "Funds stay inside this application and cannot be withdrawn or redeemed for cash." } },
-      });
+      }, input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined);
       return { id: session.id, url: session.url };
     },
     verifyWebhook: (payload: string, signature: string) => stripe.webhooks.constructEventAsync(payload, signature, webhookSecret),
@@ -113,3 +117,51 @@ export const toWalletFundingEvent = (
     paymentRef: action.paymentRef,
   };
 };
+
+
+/** Local SDK check. Only synthetic Checkout events reach the adapter.
+ * No checkout, customer, payment intent lookup or journal mutation. */
+export async function probeStripeWalletWebhook(
+  options: AdapterOptions,
+  adapter: Pick<StripeWalletAdapter, "verifyAndNormalizeWebhook"> = createStripeWalletAdapter(options),
+) {
+  const observedAt = Date.now();
+  const result = (outcome: "verified" | "configuration" | "verification" | "tamper" | "unpaid" | "identity") =>
+    ({ package: "@absolutejs/wallet-stripe", contract: 1, kind: "stripe-wallet-webhook", observedAt, outcome } as const);
+  const { stripe, webhookSecret, policy = steamLikeWalletPolicy } = options;
+  if (!webhookSecret || /\s/.test(webhookSecret)) return result("configuration");
+  const amount = Math.max(1, policy.minimumFundingCents);
+  const session = {
+    id: "cs_test_wallet_probe", payment_intent: "pi_wallet_probe",
+    currency: policy.currency.toLowerCase(), amount_total: amount,
+    metadata: { kind: "wallet_funding", owner_id: "probe", user_sub: "probe" },
+  };
+  async function sample(type: string, paid: boolean) {
+    const payload = JSON.stringify({
+      id: "evt_probe_" + type, object: "event", livemode: false, type,
+      data: { object: { ...session, payment_status: paid ? "paid" : "unpaid" } },
+    });
+    const signature = await stripe.webhooks.generateTestHeaderStringAsync({ payload, secret: webhookSecret });
+    const action = await adapter.verifyAndNormalizeWebhook(payload, signature);
+    return { payload, signature, action };
+  }
+  try {
+    const paid = await sample("checkout.session.completed", true);
+    if (paid.action.kind !== "fund" || paid.action.amountCents !== amount || paid.action.paymentRef !== session.payment_intent ||
+        paid.action.ownerId !== "probe" || paid.action.userSub !== "probe" || !paid.action.idempotencyKey?.trim())
+      return result("identity");
+    try {
+      // Same valid JSON with different bytes. Parsing alone must not accept it.
+      await adapter.verifyAndNormalizeWebhook(paid.payload + " ", paid.signature);
+      return result("tamper");
+    } catch { /* expected rejection */ }
+    const unpaid = await sample("checkout.session.completed", false);
+    if (unpaid.action.kind !== "ignored") return result("unpaid");
+    const later = await sample("checkout.session.async_payment_succeeded", true);
+    if (later.action.kind !== "fund" || later.action.idempotencyKey !== paid.action.idempotencyKey ||
+        later.action.paymentRef !== paid.action.paymentRef || later.action.amountCents !== amount ||
+        later.action.ownerId !== paid.action.ownerId || later.action.userSub !== paid.action.userSub)
+      return result("identity");
+    return result("verified");
+  } catch { return result("verification"); }
+}

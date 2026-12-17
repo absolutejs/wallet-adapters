@@ -5,6 +5,22 @@
 		{
 			"changes": [
 				{
+					"kind": "changed",
+					"summary": "Support Checkout retry keys and verify synthetic wallet webhook signatures, payment state and replay identity locally.",
+					"symbols": [
+						"createStripeWalletAdapter",
+						"FundingCheckoutInput",
+						"StripeWalletAdapter",
+						"probeStripeWalletWebhook"
+					]
+				}
+			],
+			"date": "2026-12-17",
+			"version": "0.5.1"
+		},
+		{
+			"changes": [
+				{
 					"kind": "breaking",
 					"migration": {
 						"instruction": "Upgrade @absolutejs/wallet to 0.11.0 (with @absolutejs/agency 0.8.0 and drizzle-orm 1.0.0-rc.6) alongside this release.",

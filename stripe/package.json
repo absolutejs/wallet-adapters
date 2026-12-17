@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/wallet-stripe",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Stripe Checkout funding, verified webhook normalization, refunds, and dispute actions for @absolutejs/wallet.",
   "type": "module",
   "license": "BUSL-1.1",
@@ -61,6 +61,25 @@
   },
   "absolutejs": {
     "manifestContract": 2,
+    "doctorWiring": {
+      "contract": 1,
+      "evidence": "stripe-wallet-webhook",
+      "self": [
+        {
+          "path": ".",
+          "name": "createStripeWalletAdapter",
+          "clients": [
+            "stripe"
+          ],
+          "strings": [
+            "webhookSecret"
+          ],
+          "noWhitespace": [
+            "webhookSecret"
+          ]
+        }
+      ]
+    },
     "runtimePeers": {
       "@absolutejs/wallet": {
         "artifactImports": [

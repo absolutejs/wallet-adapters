@@ -28,3 +28,9 @@ provider identity belongs to the local owner.
 Live marketplace funding should remain disabled until the payment provider has approved
 the application model. A successful client redirect is never proof of payment; only a
 verified webhook action may credit a wallet.
+
+## Local diagnostics
+
+Run `absolute-doctor --wallet-stripe` to inspect direct adapter calls. Use a stable `idempotencyKey` on `createFundingCheckout` when retrying the same request. Keep it distinct from the journal key produced by the verified webhook.
+
+With Doctor 0.22, capture `await probeStripeWalletWebhook(options, adapter)` as JSON and run `absolute-doctor --wallet-stripe --evidence stripe.json` within one minute. The probe signs synthetic Checkout events locally using the supplied SDK and signing secret. Pass the deployed adapter to compare its verifier against an independently supplied signing secret. The default adapter uses the same options as the signer. A successful local check cannot confirm the secret registered at Stripe or delivery to your HTTP route.

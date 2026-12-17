@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { createStripeWalletAdapter, toWalletFundingEvent } from "../src/index";
+import { probeStripeWalletWebhook, createStripeWalletAdapter, toWalletFundingEvent } from "../src/index";
 import { manifest } from "../src/manifest";
-import type Stripe from "stripe";
+import Stripe from "stripe";
 
 const retrieved: Stripe.PaymentIntent = {
   id: "pi_wallet",
@@ -168,4 +168,30 @@ describe("Stripe wallet adapter", () => {
       (await adapter.normalizeEvent(event("customer.subscription.updated", {})))
         .kind,
     ).toBe("ignored"));
+});
+
+
+test("the real Stripe SDK checks signed, altered, unpaid and repeated local events", async () => {
+  const stripe = new Stripe("sk_test_synthetic");
+  const options = { stripe, webhookSecret: "whsec_PRIVATE_MARKER" };
+  const report = await probeStripeWalletWebhook(options);
+  expect(report.outcome).toBe("verified");
+  expect(JSON.stringify(report)).not.toContain("PRIVATE_MARKER");
+  const wrong = createStripeWalletAdapter({...options, webhookSecret:"whsec_other"});
+  expect((await probeStripeWalletWebhook(options, wrong)).outcome).toBe("verification");
+  const unchecked=createStripeWalletAdapter(options);
+  const bypass = {verifyAndNormalizeWebhook: async (payload: string)=>unchecked.normalizeEvent(JSON.parse(payload))};
+  expect((await probeStripeWalletWebhook(options,bypass)).outcome).toBe("tamper");
+  expect((await probeStripeWalletWebhook({...options,webhookSecret:" "})).outcome).toBe("configuration");
+});
+
+test("checkout retries forward a caller-owned idempotency key",async()=>{
+ let sent:unknown;
+ const local=createStripeWalletAdapter({webhookSecret:"whsec_test",stripe:{
+  checkout:{sessions:{create:async(_:unknown,opts:unknown)=>{sent=opts;return {id:"local",url:null}}}}
+ } as never});
+ const input={amountCents:500,ownerId:"owner",userSub:"user",successUrl:"https://app.test",cancelUrl:"https://app.test",idempotencyKey:"one"};
+ await local.createFundingCheckout(input);
+ expect(sent).toEqual({idempotencyKey:"one"});
+ await expect(local.createFundingCheckout({...input,idempotencyKey:" "})).rejects.toThrow(/blank/);
 });

@@ -165,3 +165,5 @@ export async function probeStripeWalletWebhook(
     return result("verified");
   } catch { return result("verification"); }
 }
+
+export { stripeWalletReceiptSchemaSql, createPostgresStripeWalletReceipts, type StripeWalletReceipts, createStripeWalletReconciler, type StripeWalletReconciliationOptions, type StripeWalletOrder } from "./reconcile";

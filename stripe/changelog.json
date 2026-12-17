@@ -5,6 +5,33 @@
 		{
 			"changes": [
 				{
+					"kind": "breaking",
+					"migration": {
+						"instruction": "Upgrade Wallet to 0.12 and configure the endpoint and receipt store for reconciliation.",
+						"manual": true
+					},
+					"summary": "Reconcile verified endpoint deliveries with Stripe settlement, automatic payouts and the Wallet journal.",
+					"symbols": [
+						"createStripeWalletReconciler",
+						"StripeWalletReconciliationOptions",
+						"StripeWalletOrder",
+						"StripeWalletReceipts",
+						"stripeWalletReceiptSchemaSql",
+						"createPostgresStripeWalletReceipts",
+						"createStripeWalletAdapter",
+						"StripeWalletAdapter",
+						"toWalletFundingEvent",
+						"manifest",
+						"probeStripeWalletWebhook"
+					]
+				}
+			],
+			"date": "2026-12-17",
+			"version": "0.6.0"
+		},
+		{
+			"changes": [
+				{
 					"kind": "changed",
 					"summary": "Support Checkout retry keys and verify synthetic wallet webhook signatures, payment state and replay identity locally.",
 					"symbols": [

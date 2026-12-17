@@ -55,7 +55,7 @@ export const manifest = defineManifest<AdapterOptions>()({
         peers: [
           {
             name: "@absolutejs/wallet",
-            range: ">=0.11.0 <0.12.0",
+            range: ">=0.12.0 <0.13.0",
             reason: "Closed-loop wallet policy and journal",
           },
           {

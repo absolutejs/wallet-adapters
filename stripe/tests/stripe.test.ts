@@ -55,7 +55,7 @@ describe("Stripe wallet adapter", () => {
       expect.arrayContaining([
         expect.objectContaining({
           name: "@absolutejs/wallet",
-          range: ">=0.11.0 <0.12.0",
+          range: ">=0.12.0 <0.13.0",
         }),
       ]),
     );

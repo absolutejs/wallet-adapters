@@ -2,6 +2,10 @@ import { test, expect } from "bun:test";
 import Stripe from "stripe";
 import { createMemoryWalletStore, createWallet } from "@absolutejs/wallet";
 import { createStripeWalletReconciler, toWalletFundingEvent } from "../src";
+import {
+  clearStripeWalletHealthLog,
+  createStripeWalletHealthChecks,
+} from "../src/health";
 
 async function fixture() {
   const endpointUrl = "https://example.test/stripe";
@@ -273,5 +277,106 @@ test("refuses mismatched identities, unsettled funds, invalid receipts, reversal
     ).toBe("unavailable");
   } finally {
     f.server.stop(true);
+  }
+});
+
+test("health: a deposit Stripe settled that the ledger never credited fails at once", async () => {
+  clearStripeWalletHealthLog();
+  const f = await fixture();
+  try {
+    const { recon, input, apply } = f;
+    const check = () =>
+      createStripeWalletHealthChecks()
+        .find((entry) => entry.name === "wallet_stripe_reconcile")!
+        .check();
+    expect((await check()).status).toBe("pass");
+    expect((await recon.reconcile(input)).outcome).toBe("missing");
+    // No start-up grace: the books need a person.
+    const failed = await check();
+    expect(failed.status).toBe("fail");
+    expect(failed.message).toBe(
+      "Stripe settled 1 deposit the ledger never credited",
+    );
+    expect(JSON.stringify(failed)).not.toContain("PRIVATE_MARKER");
+    await apply();
+    expect((await recon.reconcile(input)).outcome).toBe("available");
+    // It stays for the window; a person looks at it.
+    expect((await check()).status).toBe("fail");
+  } finally {
+    f.server.stop(true);
+    clearStripeWalletHealthLog();
+  }
+});
+
+test("health: webhooks signed with another secret fail three in a row; one forged request doesn't count", async () => {
+  clearStripeWalletHealthLog();
+  const f = await fixture();
+  try {
+    const { recon, payload, options } = f;
+    const check = () =>
+      createStripeWalletHealthChecks({ graceMs: 0 })
+        .find((entry) => entry.name === "wallet_stripe_webhooks")!
+        .check();
+    const forged = async () => {
+      const header = await options.stripe.webhooks.generateTestHeaderStringAsync(
+        { payload, secret: "whsec_rotated_elsewhere" },
+      );
+      await expect(
+        recon.receive(
+          new Request(options.endpointUrl, {
+            body: payload,
+            headers: { "stripe-signature": header },
+            method: "POST",
+          }),
+        ),
+      ).rejects.toThrow("Stripe wallet signature verification failed");
+    };
+    expect(await recon.receive(f.request())).not.toBeNull();
+    await forged();
+    expect((await check()).status).toBe("pass");
+    await forged();
+    await forged();
+    const failed = await check();
+    expect(failed.status).toBe("fail");
+    expect(failed.message).toBe(
+      "Handling a Stripe wallet event failed 3 times in a row: signatures don't match (is the stored webhook signing secret current?)",
+    );
+    expect(JSON.stringify(failed)).not.toContain("PRIVATE_MARKER");
+    // Fixed: no longer in a row, but 3 of 5 deliveries failed in the window.
+    expect(await recon.receive(f.request())).not.toBeNull();
+    expect((await check()).message).toBe(
+      "Handling a Stripe wallet event failed 3 times in the last 15 min: signatures don't match (is the stored webhook signing secret current?)",
+    );
+    // Good deliveries bring the share under half.
+    expect(await recon.receive(f.request())).not.toBeNull();
+    expect(await recon.receive(f.request())).not.toBeNull();
+    expect((await check()).status).toBe("pass");
+  } finally {
+    f.server.stop(true);
+    clearStripeWalletHealthLog();
+  }
+});
+
+test("health: a disabled webhook endpoint fails until reconciliation gets past it", async () => {
+  clearStripeWalletHealthLog();
+  const f = await fixture();
+  try {
+    const { recon, input, apply, hook } = f;
+    await apply();
+    const check = () =>
+      createStripeWalletHealthChecks({ graceMs: 0 })
+        .find((entry) => entry.name === "wallet_stripe_reconcile")!
+        .check();
+    hook.status = "disabled";
+    expect((await recon.reconcile(input)).outcome).toBe("endpoint");
+    expect((await check()).message).toBe(
+      "The Stripe webhook endpoint is disabled, moved or doesn't send Checkout events, so deposits aren't delivered",
+    );
+    hook.status = "enabled";
+    expect((await recon.reconcile(input)).outcome).toBe("available");
+    expect((await check()).status).toBe("pass");
+  } finally {
+    f.server.stop(true);
+    clearStripeWalletHealthLog();
   }
 });

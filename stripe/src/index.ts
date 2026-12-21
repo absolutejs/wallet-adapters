@@ -1,5 +1,6 @@
 import { cents, steamLikeWalletPolicy, type WalletFundingEvent, type WalletPolicy } from "@absolutejs/wallet";
 import type Stripe from "stripe";
+import { watchStripeWallet } from "./healthLog";
 
 export type StripeWalletMetadata = { userSub: string; ownerId: string };
 export type StripeWalletAction =
@@ -42,7 +43,7 @@ export const createStripeWalletAdapter = ({ stripe, webhookSecret, policy = stea
     return identity && intent ? { ...identity, paymentIntentId: intent.id } : null;
   };
 
-  const normalizeEvent = async (event: Stripe.Event): Promise<StripeWalletAction> => {
+  const normalize = async (event: Stripe.Event): Promise<StripeWalletAction> => {
     switch (event.type) {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded": {
@@ -78,28 +79,41 @@ export const createStripeWalletAdapter = ({ stripe, webhookSecret, policy = stea
     }
   };
 
+  // Recorded for `@absolutejs/wallet-stripe/health`. Refund and dispute
+  // events look their payment up at Stripe, so normalizing can fail too.
+  const normalizeEvent = (event: Stripe.Event) =>
+    watchStripeWallet("webhooks", "normalize", () => normalize(event));
+  const verifyWebhook = (payload: string, signature: string) =>
+    watchStripeWallet("webhooks", "verify", () =>
+      stripe.webhooks.constructEventAsync(payload, signature, webhookSecret),
+    );
+
   return {
     async createFundingCheckout(input: FundingCheckoutInput) {
-      const amountCents = cents(input.amountCents, "funding amount");
-      if (amountCents < policy.minimumFundingCents || amountCents > policy.maximumTransactionCents) throw new Error("wallet funding amount is outside policy");
-      const commonMetadata = { kind: "wallet_funding", user_sub: input.userSub, owner_id: input.ownerId, amount_cents: String(amountCents) };
-      if (input.idempotencyKey !== undefined && !input.idempotencyKey.trim())
-        throw new Error("wallet: checkout idempotency key must not be blank");
-      const session = await stripe.checkout.sessions.create({
-        mode: "payment", ...(input.customerId ? { customer: input.customerId } : {}), client_reference_id: input.userSub,
-        payment_method_types: ["card"], billing_address_collection: "required", customer_update: { address: "auto", name: "auto" },
-        line_items: [{ quantity: 1, price_data: { currency: input.currency ?? policy.currency.toLowerCase(), unit_amount: amountCents, product_data: { name: input.productName ?? "Wallet deposit", description: input.description ?? "Closed-loop balance; not redeemable for cash." } } }],
-        payment_intent_data: { description: input.statement ?? "Closed-loop wallet funding", metadata: commonMetadata }, metadata: commonMetadata,
-        success_url: input.successUrl, cancel_url: input.cancelUrl, expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
-        custom_text: { submit: { message: "Funds stay inside this application and cannot be withdrawn or redeemed for cash." } },
-      }, input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined);
-      return { id: session.id, url: session.url };
+      return watchStripeWallet("checkout", "create", () => openCheckout(input));
     },
-    verifyWebhook: (payload: string, signature: string) => stripe.webhooks.constructEventAsync(payload, signature, webhookSecret),
+    verifyWebhook,
     verifyAndNormalizeWebhook: async (payload: string, signature: string) =>
-      normalizeEvent(await stripe.webhooks.constructEventAsync(payload, signature, webhookSecret)),
+      normalizeEvent(await verifyWebhook(payload, signature)),
     normalizeEvent,
   };
+
+  async function openCheckout(input: FundingCheckoutInput) {
+    const amountCents = cents(input.amountCents, "funding amount");
+    if (amountCents < policy.minimumFundingCents || amountCents > policy.maximumTransactionCents) throw new Error("wallet funding amount is outside policy");
+    const commonMetadata = { kind: "wallet_funding", user_sub: input.userSub, owner_id: input.ownerId, amount_cents: String(amountCents) };
+    if (input.idempotencyKey !== undefined && !input.idempotencyKey.trim())
+      throw new Error("wallet: checkout idempotency key must not be blank");
+    const session = await stripe.checkout.sessions.create({
+      mode: "payment", ...(input.customerId ? { customer: input.customerId } : {}), client_reference_id: input.userSub,
+      payment_method_types: ["card"], billing_address_collection: "required", customer_update: { address: "auto", name: "auto" },
+      line_items: [{ quantity: 1, price_data: { currency: input.currency ?? policy.currency.toLowerCase(), unit_amount: amountCents, product_data: { name: input.productName ?? "Wallet deposit", description: input.description ?? "Closed-loop balance; not redeemable for cash." } } }],
+      payment_intent_data: { description: input.statement ?? "Closed-loop wallet funding", metadata: commonMetadata }, metadata: commonMetadata,
+      success_url: input.successUrl, cancel_url: input.cancelUrl, expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
+      custom_text: { submit: { message: "Funds stay inside this application and cannot be withdrawn or redeemed for cash." } },
+    }, input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined);
+    return { id: session.id, url: session.url };
+  }
 };
 
 export type StripeWalletAdapter = ReturnType<typeof createStripeWalletAdapter>;

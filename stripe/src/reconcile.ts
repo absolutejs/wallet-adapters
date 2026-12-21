@@ -6,6 +6,12 @@ import {
 } from "@absolutejs/wallet";
 import type Stripe from "stripe";
 import {
+  recordStripeWalletFailure,
+  recordStripeWalletProblem,
+  recordStripeWalletSuccess,
+  watchStripeWallet,
+} from "./healthLog";
+import {
   createStripeWalletAdapter,
   toWalletFundingEvent,
   type AdapterOptions,
@@ -96,6 +102,21 @@ type Outcome =
   | "available"
   | "paid";
 type Funding = Extract<StripeWalletAction, { kind: "fund" }>;
+/* Outcomes that say something about the wallet rather than one order. A
+ * lookup that threw is recorded with its cause where it is caught. */
+const PROBLEMS: ReadonlySet<Outcome> = new Set<Outcome>([
+  "conflict",
+  "delivery",
+  "endpoint",
+  "journal",
+  "missing",
+]);
+const recordReconciliation = (outcome: Outcome) => {
+  if (outcome === "unavailable" || outcome === "invalid") return;
+  if (PROBLEMS.has(outcome))
+    recordStripeWalletProblem("reconcile", outcome, "invalid");
+  else recordStripeWalletSuccess("reconcile", outcome);
+};
 const present = (s: unknown): s is string =>
   typeof s === "string" && s.trim().length > 0;
 const idOf = (v: string | { id: string } | null | undefined) =>
@@ -197,12 +218,17 @@ export function createStripeWalletReconciler(
       // Stripe SDK errors can carry raw request bodies and signature headers.
       throw new Error("Stripe wallet signature verification failed");
     });
-    if (event.livemode !== livemode)
+    if (event.livemode !== livemode) {
+      recordStripeWalletProblem("webhooks", "mode", "invalid");
       throw new Error("Unexpected Stripe event mode");
+    }
     const item = await funding(event);
     if (!item) return null;
     const receipt = proof(event, item.session, item.action).toString("hex");
-    await receipts?.record(endpointId, event.id, receipt);
+    if (receipts)
+      await watchStripeWallet("webhooks", "receipt", () =>
+        receipts.record(endpointId, event.id, receipt),
+      );
     return { action: item.action, sessionId: item.session.id, receipt };
   }
   async function reconcile(input: {
@@ -215,8 +241,10 @@ export function createStripeWalletReconciler(
     const observedAt = Date.now();
     const { eventId, payoutId, store } = input;
     const order = { ...input.order };
-    const report = (outcome: Outcome) =>
-      ({
+    const report = (outcome: Outcome) => {
+      // Recorded for `@absolutejs/wallet-stripe/health`.
+      recordReconciliation(outcome);
+      return {
         package: "@absolutejs/wallet-stripe",
         kind: "stripe-wallet-reconciliation",
         contract: 1,
@@ -224,7 +252,8 @@ export function createStripeWalletReconciler(
         livemode,
         payoutRequested: payoutId !== undefined,
         outcome,
-      }) as const;
+      } as const;
+    };
     if (
       !/^evt_[a-zA-Z0-9_]+$/.test(eventId) ||
       !/^cs_[a-zA-Z0-9_]+$/.test(order.sessionId) ||
@@ -393,7 +422,8 @@ export function createStripeWalletReconciler(
         cursor = last;
       }
       return report("unavailable");
-    } catch {
+    } catch (error) {
+      recordStripeWalletFailure("reconcile", "lookup", error);
       return report("unavailable");
     }
   }

@@ -2,9 +2,9 @@
 
 Stripe Checkout funding and webhook normalization for `@absolutejs/wallet`.
 
-Wallet is a required host peer (`>=0.12.0 <0.13.0`) and is externalized from the
+Wallet is a required host peer (`>=0.12.0 <0.14.0`) and is externalized from the
 adapter build. The host therefore owns one Wallet and transitive Agency runtime;
-this adapter tests against exactly Wallet `0.12.0`.
+this adapter tests against exactly Wallet `0.13.0`.
 
 The package publishes an AbsoluteJS Manifest contract 2 implementation of
 `wallet/funding-adapter`, including its Stripe SDK and secret requirements, so
@@ -28,6 +28,30 @@ provider identity belongs to the local owner.
 Live marketplace funding should remain disabled until the payment provider has approved
 the application model. A successful client redirect is never proof of payment; only a
 verified webhook action may credit a wallet.
+
+## Health checks
+
+`@absolutejs/wallet-stripe/health` gives `@absolutejs/health` three described checks, alongside Wallet's own. All are for the team.
+
+```ts
+import { createHealthChecker } from "@absolutejs/health";
+import { createWalletHealthChecks } from "@absolutejs/wallet/health";
+import { createStripeWalletHealthChecks } from "@absolutejs/wallet-stripe/health";
+
+const checker = createHealthChecker({
+  checks: [...createWalletHealthChecks(), ...createStripeWalletHealthChecks()],
+});
+```
+
+Nothing to wire: the adapter and the reconciler record what they do. A deposit outside the wallet's policy, or a request that isn't from Stripe, doesn't count. No message holds a session, event, customer, amount or key.
+
+| Check | Fails or warns when |
+| --- | --- |
+| `wallet_stripe_checkout` | Deposit checkouts can't be opened. A refused API key fails at once; 3 in a row, or half of 5 or more, fails. |
+| `wallet_stripe_webhooks` | Stripe events can't be verified, looked up or recorded. Signatures that stop matching name the stored signing secret; one forged request doesn't count. |
+| `wallet_stripe_reconcile` | Fails at once, with no start-up grace, when Stripe settled a deposit the ledger never credited or credited differently, and while the webhook endpoint is disabled or moved. Warns on a deposit without a delivery receipt, an unreadable ledger, or Stripe lookups failing. |
+
+Options: `windowMs` (15 min), `failAfter` (3), `graceMs` (2 min), `exclude`, `describe` and `group`. `@absolutejs/health` is an optional peer.
 
 ## Local diagnostics
 

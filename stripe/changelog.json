@@ -5,6 +5,16 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "Support Wallet 0.14 with Agency 0.9."
+				}
+			],
+			"date": "2026-12-22",
+			"version": "0.7.1"
+		},
+		{
+			"changes": [
+				{
 					"detail": "`@absolutejs/wallet-stripe/health` exports `createStripeWalletHealthChecks` for `@absolutejs/health`: three described checks covering deposit checkouts that can't be opened (a refused API key fails at once), Stripe events that can't be verified, looked up or recorded (signatures that stop matching name the stored signing secret; one forged request doesn't count), and reconciliation, which fails at once, with no start-up grace, when Stripe settled a deposit the ledger never credited or credited differently, fails while the webhook endpoint is disabled or moved, and warns on deposits without a delivery receipt or an unreadable ledger. `createStripeWalletAdapter` and `createStripeWalletReconciler` record what they do. A deposit outside the wallet's policy is refused and doesn't count. No message holds a session, event, customer, amount or key. `@absolutejs/health` is an optional peer.",
 					"kind": "added",
 					"summary": "Health checks for deposit checkouts, Stripe events and reconciliation",

@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/wallet-stripe",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Stripe Checkout funding, verified webhook normalization, refunds, and dispute actions for @absolutejs/wallet.",
   "type": "module",
   "license": "BUSL-1.1",
@@ -28,14 +28,16 @@
       "import": "./dist/manifest.js",
       "default": "./dist/manifest.js"
     },
-    "./manifest.json": "./dist/manifest.json"
+    "./manifest.json": "./dist/manifest.json",
+    "./diagnostics": "./diagnostics.mjs"
   },
   "files": [
     "CHANGELOG.md",
     "LICENSE",
     "README.md",
     "changelog.json",
-    "dist"
+    "dist",
+    "diagnostics.mjs"
   ],
   "publishConfig": {
     "access": "public"
@@ -108,7 +110,9 @@
           "stripe"
         ]
       }
-    }
+    },
+    "doctorContract": 1,
+    "doctorHostChecks": true
   },
   "peerDependenciesMeta": {
     "@absolutejs/health": {
